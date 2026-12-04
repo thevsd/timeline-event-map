@@ -769,6 +769,9 @@ export function Workspace({ initial, origin, savedId, startEditing, account, onA
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
+  /** Same rule for the Save button and Ctrl+S: a timeline already in the account with no changes is not sent again. */
+  const canSave = !busy && (dirty || origin !== 'account');
+
   /* ── Keyboard ── */
 
   // Arrows step through events while one is open, step the map in map view, and otherwise pan.
@@ -779,7 +782,7 @@ export function Workspace({ initial, origin, savedId, startEditing, account, onA
       // Ctrl+S saves to the account, wherever the focus is. Without an account server it stays the browser's.
       if (command && ev.key.toLowerCase() === 's' && account !== 'offline') {
         ev.preventDefault();
-        return dialog || signIn ? undefined : save();
+        return dialog || signIn || !canSave ? undefined : save();
       }
       if (command && ev.key === 'Insert') {
         ev.preventDefault();
@@ -849,7 +852,7 @@ export function Workspace({ initial, origin, savedId, startEditing, account, onA
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [engine, account, save, signIn, addHere, close, dialog, editing, lastStep, page, redo, saveThreadDraft, startThreadMode, step, threadDraft, undo, view]);
+  }, [engine, account, save, canSave, signIn, addHere, close, dialog, editing, lastStep, page, redo, saveThreadDraft, startThreadMode, step, threadDraft, undo, view]);
 
   const position = page?.kind === 'event' ? visibleEvents.findIndex((ev) => ev.id === page.id) + 1 : 0;
   const dismissHint = () => setHintVisible(false);
@@ -903,7 +906,7 @@ export function Workspace({ initial, origin, savedId, startEditing, account, onA
           onExportText={() => exportText(doc)}
           status={status}
           onSave={account === 'offline' ? null : () => save()}
-          canSave={!busy && (dirty || origin !== 'account')}
+          canSave={canSave}
         />
 
         {threadDraft ? (

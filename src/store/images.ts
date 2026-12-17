@@ -48,3 +48,9 @@ export async function imageToDataUrl(file: Blob, limit: PictureLimit): Promise<s
 
 /** Whether a picture is stored in the document, as opposed to linked by its web address. */
 export const isEmbedded = (image: string | undefined): image is string => !!image && image.startsWith('data:');
+
+/** Whether a picture was uploaded to the account on Save (server/Images.cs); only the owner's cookie opens it. */
+export const isUploaded = (image: string | undefined): image is string => !!image && image.startsWith('/api/images/');
+
+/** A picture the user stored, inside the document or uploaded from it; anything else is a web address. */
+export const isStored = (image: string | undefined): image is string => isEmbedded(image) || isUploaded(image);

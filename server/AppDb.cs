@@ -14,6 +14,30 @@ public class AppDb(DbContextOptions<AppDb> options) : IdentityDbContext<AppUser>
     // Cookie encryption keys live here so sessions survive restarts and are shared across replicas.
     public DbSet<DataProtectionKey> DataProtectionKeys { get; set; } = null!;
     public DbSet<Timeline> Timelines { get; set; } = null!;
+    public DbSet<Image> Images { get; set; } = null!;
+
+    protected override void OnModelCreating(ModelBuilder b)
+    {
+        base.OnModelCreating(b);
+        // One row per picture per user: uploading the same file again returns the existing image.
+        b.Entity<Image>().HasIndex(i => new { i.OwnerId, i.Hash }).IsUnique();
+    }
+}
+
+// One uploaded picture, already re-encoded to a small WebP. Read and write Bytes only through Images.cs.
+public class Image
+{
+    public Guid Id { get; set; }
+    // Deleting the account deletes its images (required relationship, cascade).
+    public string OwnerId { get; set; } = null!;
+    public AppUser Owner { get; set; } = null!;
+    // SHA-256 of the file as uploaded: a repeat upload is found before decoding it again.
+    public byte[] Hash { get; set; } = null!;
+    // bytea: the WebP itself.
+    public byte[] Bytes { get; set; } = null!;
+    // Upload time, moved forward on every timeline save that links the image. Cleanup deletes images no timeline
+    // links once this is older than Limits:UnusedGrace.
+    public DateTimeOffset SeenAt { get; set; }
 }
 
 // One saved timeline: the app's export JSON plus what the list needs without reading it.

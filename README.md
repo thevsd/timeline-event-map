@@ -22,7 +22,7 @@ It ships with a demo: the storyline of *Modern Villainess* (English Vols. 1–7)
 - **Corporate map:** who owns, funds or pressures whom. Part of the demo only.
 - **Theme:** light or dark, following the system setting.
 - **Accounts:** sign up with a username and password (no email), with a recovery code shown once in place of a reset email. The home page shows `Sign in` only when the account server answers.
-- **Saving:** `Save` (or `Ctrl+S`) keeps the timeline in the account. Saving the demo or an exported page makes a copy of your own and asks for its name, which becomes the timeline's title. A line under the title says where it stands: `Saved to your account`, `Unsaved changes` or `Sign in to save`. `My timelines` on the home page lists them newest first; each row's `…` menu renames, pins, exports or deletes it. Pinned timelines always show; with more than three, the rest fold into a closed `More timelines` section, or, when nothing is pinned, the whole list folds under its `My timelines (N)` heading. Nothing is kept in the browser: leaving with unsaved changes asks first (save, sign in, download a copy, or leave), and closing the tab gets the browser's own warning.
+- **Saving:** `Save` (or `Ctrl+S`) keeps the timeline in the account. Saving the demo or an exported page makes a copy of your own and asks for its name, which becomes the timeline's title. A line under the title says where it stands: `Saved to your account`, `Unsaved changes` or `Sign in to save`. `My timelines` on the home page lists them newest first; each row's `…` menu renames, pins, exports or deletes it. Pinned timelines always show; with more than three, the rest fold into a closed `More timelines` section, or, when nothing is pinned, the whole list folds under its `My timelines (N)` heading. Stored portraits are uploaded on Save and the saved timeline links them (see `Account server`, **Pictures**); exports put them back inside the file. Nothing is kept in the browser: leaving with unsaved changes asks first (save, sign in, download a copy, or leave), and closing the tab gets the browser's own warning.
 
 ## Development
 
@@ -55,9 +55,12 @@ dotnet run         # http://localhost:5137; applies migrations on start
 
 - **Captcha:** sign-up, sign-in and reset each need a solved [ALTCHA](https://altcha.org) proof of work, issued and checked by the server itself. `Altcha:Key` signs the challenges; every replica needs the same one.
 - **Throttling:** per IP, never per account, so no one can lock someone else out. Sign-up allows 5 an hour; sign-in and reset share 10 attempts per 15 minutes, then a timeout that grows (1, 2, 15, 30 minutes). A network timed out in the last day gets harder captchas. All these numbers are the `Throttle` section of `server/appsettings.json`; the server refuses to start if it is missing or broken. The counters live in memory: a restart resets them.
+- **Pictures:** the editor keeps portraits inside the document (`data:` URLs), so it works signed out and in exported pages. On Save, the browser uploads each one to `POST /api/images` (a few at a time; a repeat is not sent again) and saves the timeline with links (`/api/images/{id}`) in their place. The server reads the image's width and height from its header and refuses more than 16,777,216 px in total (4096 x 4096) before decoding, so a small file cannot claim a huge picture; then it re-encodes it to a WebP of at most 480 px (which also drops metadata such as GPS) and keeps it in Postgres (`Images` table, `bytea`). Only the owner can open a picture. The same file from the same user is stored once. Exports (data, page) fetch the pictures and put them back as `data:` URLs.
+- **Limits:** how big and how many are in the `Limits` section of `server/appsettings.json`; how fast is in `Throttle`, next to the sign-in numbers. Both are checked on start; `GET /api/limits` tells the browser the ones it needs. `Limits`: per timeline 200 stored pictures and 5 MB of JSON once pictures are links; per upload 1 MB and 16,777,216 px; stored at 480 px; per user 200 uploaded pictures not used by any saved timeline, deleted after 1 day unused. `Throttle`: per user 200 uploads at once, then 1 a second, 4 at a time; server-wide one decode per CPU core. An imported file is never refused for its size: over a limit it opens with a warning and cannot be saved until trimmed.
+- **Cleanup:** every hour the server deletes pictures no saved timeline links once they have been unused for 24 hours (a Save that never finished, a portrait removed or a timeline deleted).
 - **Passwords:** 10 characters or more, refused if on `server/common-passwords.txt`. No composition rules.
 - **Trying it:** `bash server/smoke.sh` runs the whole flow against a running server (and uses up this IP's sign-in budget). `server/auth.http` sends requests by hand; `server/solve-altcha.sh` prints a solved captcha for it.
-- **Tests:** `dotnet test` in `server.Tests/` checks the throttle against the numbers in `server/appsettings.json`; it needs no database.
+- **Tests:** `dotnet test` in `server.Tests/` checks the throttle and the picture checks against the numbers in `server/appsettings.json`; it needs no database.
 - **Schema changes:** `dotnet tool restore`, then `dotnet ef migrations add <Name>` in `server/`.
 
 ## Hosting
@@ -181,7 +184,7 @@ Events take no uploaded pictures, so a timeline's size does not grow with its ev
 
 A portrait is stored or linked (`src/store/images.ts`, `ImageField` in `components/editor/fields.tsx`):
 
-- **Stored.** A chosen file is scaled to 480 px on its longest side and compressed as WebP until it is under 50 KB, stepping the quality down and then the size. It is kept in the document as a `data:` URL, at about a third more than the picture itself (base64).
+- **Stored.** A chosen file is scaled to 480 px on its longest side and compressed as WebP until it is under 50 KB, stepping the quality down and then the size. It is kept in the document as a `data:` URL, at about a third more than the picture itself (base64). Saved to the account, it is uploaded and linked instead (see `Account server`).
 - **Linked.** A pasted web address is kept as it is; a portrait that cannot be loaded gives way to the placeholder.
 
 `Export data without pictures` in the Share menu leaves stored portraits out: the text alone is what an AI model can take.

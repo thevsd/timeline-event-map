@@ -34,6 +34,11 @@ async function request(url: string, init: RequestInit): Promise<Response> {
     throw new AccountError('The account server cannot be reached.');
   }
   if (res.status === 401) throw new SignedOut('You are signed out. Sign in again to save.');
+  // Saves and picture uploads are rate limited per user (Throttle in server/appsettings.json); both happen on Save.
+  if (res.status === 429) {
+    const seconds = Math.max(1, Number(res.headers.get('Retry-After') ?? 10));
+    throw new AccountError(`You are saving too often. Try again in ${seconds} second${seconds === 1 ? '' : 's'}.`);
+  }
   if (!res.ok) throw new AccountError(await problemOf(res));
   return res;
 }

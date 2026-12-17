@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { formatSize } from '../../store/export';
-import { dataUrlBytes, imageToDataUrl, isEmbedded, type PictureLimit } from '../../store/images';
+import { dataUrlBytes, imageToDataUrl, isEmbedded, isStored, type PictureLimit } from '../../store/images';
 import { matchesAll, planQuery, prepare } from '../../lib/text';
 import { formatDate, parseDate } from '../../lib/time';
 import { HUES, type Hue, type LabelledItem, type Section } from '../../model/schema';
@@ -217,7 +217,7 @@ const isWebAddress = (text: string) => /^https?:\/\/\S+\.\S+/i.test(text);
 export function ImageField({ value, onChange, limit, shape }: ImageFieldProps) {
   const input = useRef<HTMLInputElement>(null);
   const [problem, setProblem] = useState('');
-  const [address, setAddress] = useState(isEmbedded(value) ? '' : (value ?? ''));
+  const [address, setAddress] = useState(isStored(value) ? '' : (value ?? ''));
   const pick = async (file: File | undefined) => {
     if (!file) return;
     try {
@@ -236,7 +236,7 @@ export function ImageField({ value, onChange, limit, shape }: ImageFieldProps) {
       setProblem('');
     } else if (!trimmed) {
       // Clearing the address removes a linked picture, not a stored one.
-      if (!isEmbedded(value)) onChange(undefined);
+      if (!isStored(value)) onChange(undefined);
       setProblem('');
     } else {
       setProblem('A web address starts with https://');
@@ -283,8 +283,8 @@ export function ImageField({ value, onChange, limit, shape }: ImageFieldProps) {
       />
       <span className={problem ? 'fhint bad' : 'fhint'}>
         {problem ||
-          (isEmbedded(value)
-            ? `Stored in the timeline · ${formatSize(dataUrlBytes(value))}`
+          (isStored(value)
+            ? `Stored in the timeline${isEmbedded(value) ? ` · ${formatSize(dataUrlBytes(value))}` : ''}`
             : value
               ? 'Linked: adds nothing to the file, but needs a connection to show.'
               : `A chosen file is stored in the timeline, at up to ${formatSize(limit.bytes)}.`)}

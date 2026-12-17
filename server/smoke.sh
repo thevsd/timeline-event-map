@@ -60,9 +60,11 @@ grep -q '"Renamed"' "$T/body"
 call PATCH "/$ID1" 200 '{"pinned":true}'
 grep -q '"pinned":true' "$T/body"
 grep -q '"title":"Renamed"' "$T/body" || { echo "FAIL: pinning changed the title"; exit 1; }
-S=$(head -c 10000001 /dev/zero | tr '\0' ' ' | curl -s -o /dev/null -w '%{http_code}' -b "$T/jar" -X POST "$B/" -H 'Content-Type: application/json' --data-binary @-)
-[[ $S == 413 ]] || { echo "FAIL: 10 MB + 1 byte got $S, expected 413"; exit 1; }
-echo "ok   POST / over 10 MB -> 413"
+# The text cap is Limits:TimelineTextBytes in appsettings.json.
+MAX=$(grep -o '"TimelineTextBytes": *[0-9]*' "$(dirname "$0")/appsettings.json" | grep -o '[0-9]*$')
+S=$(head -c $((MAX + 1)) /dev/zero | tr '\0' ' ' | curl -s -o /dev/null -w '%{http_code}' -b "$T/jar" -X POST "$B/" -H 'Content-Type: application/json' --data-binary @-)
+[[ $S == 413 ]] || { echo "FAIL: $MAX + 1 bytes got $S, expected 413"; exit 1; }
+echo "ok   POST / over $MAX bytes -> 413"
 call DELETE "/$ID2" 204
 call GET  "/$ID2" 404
 # Someone else sees none of them, and cannot touch them.

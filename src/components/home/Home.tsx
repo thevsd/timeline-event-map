@@ -5,6 +5,7 @@ import { DocError, type ParseResult } from '../../model/parse';
 import type { TimelineDoc } from '../../model/schema';
 import { logout, type Account } from '../../store/account';
 import { exportJson, readFile } from '../../store/export';
+import { limitProblem } from '../../store/timelines';
 import { AccountDialog } from './AccountDialog';
 import { AI_PROMPT, excerptOf } from './guide';
 import { MyTimelines } from './MyTimelines';
@@ -63,7 +64,10 @@ export function Home({ account, onAccount, embedded, onOpenEmbedded, onOpenDemo,
   const importFile = async (file: File | undefined) => {
     if (!file) return;
     try {
-      onImport(await readFile(file));
+      const result = await readFile(file);
+      // Opens anyway: the limits only apply to saving it to the account.
+      const tooBig = await limitProblem(result.doc);
+      onImport(tooBig ? { ...result, warnings: [...result.warnings, tooBig] } : result);
       setProblem('');
     } catch (error) {
       setProblem(error instanceof DocError ? error.message : 'That file could not be read.');

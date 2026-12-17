@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Ixnas.AltchaNet;
 using Microsoft.AspNetCore.DataProtection;
@@ -5,6 +6,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -58,8 +60,12 @@ builder.Services.AddSingleton(sp => Altcha.CreateService(new AltchaSha256Configu
 // Throttling numbers live in the "Throttle" section of appsettings.json (ThrottleOptions in LoginThrottle.cs).
 // Checked on start: a missing or broken section would otherwise lock everyone out.
 builder.Services.AddOptions<ThrottleOptions>().Bind(builder.Configuration.GetSection("Throttle"))
-    .Validate(o => o.Valid, "Throttle in appsettings.json needs every value above zero, and HarderCaptchaMin <= HarderCaptchaMax.")
+    .Validate(o => o.Valid, "Throttle in appsettings.json needs every value above zero (Decodes may be 0), and HarderCaptchaMin <= HarderCaptchaMax.")
     .ValidateOnStart();
+builder.Services.AddOptions<LimitsOptions>().Bind(builder.Configuration.GetSection("Limits"))
+    .Validate(o => o.Valid, "Limits in appsettings.json needs every value above zero.")
+    .ValidateOnStart();
+builder.Services.AddHostedService<ImageCleanup>();
 
 // Signup: SignupLimit per SignupWindow per IP. Login and recover have their own growing timeout (LoginThrottle.cs).
 // ponytail: in-memory limiter is per pod; move the limit to the ingress or Redis when running >1 replica.
@@ -79,7 +85,27 @@ builder.Services.AddRateLimiter(o =>
         return RateLimitPartition.GetFixedWindowLimiter(Auth.ClientKey(ctx),
             _ => new FixedWindowRateLimiterOptions { PermitLimit = t.SignupLimit, Window = t.SignupWindow });
     });
+    // Image uploads, per user (Throttle section): UploadBurst at once, then one per UploadRefill...
+    o.AddPolicy("image-upload", ctx =>
+    {
+        var l = LoginThrottle.Options(ctx);
+        return RateLimitPartition.GetTokenBucketLimiter(UserKey(ctx), _ => new TokenBucketRateLimiterOptions
+        {
+            TokenLimit = l.UploadBurst, TokensPerPeriod = 1, ReplenishmentPeriod = l.UploadRefill, QueueLimit = 0,
+        });
+    });
+    // ...and at most UploadsInProgress at a time. A policy holds one limiter, so this one is global, scoped to that route.
+    o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
+    {
+        if (!HttpMethods.IsPost(ctx.Request.Method) || !ctx.Request.Path.StartsWithSegments("/api/images"))
+            return RateLimitPartition.GetNoLimiter("");
+        var l = LoginThrottle.Options(ctx);
+        return RateLimitPartition.GetConcurrencyLimiter(UserKey(ctx),
+            _ => new ConcurrencyLimiterOptions { PermitLimit = l.UploadsInProgress, QueueLimit = 0 });
+    });
 });
+// Signed-in user id; the anonymous request is refused by RequireAuthorization anyway.
+static string UserKey(HttpContext ctx) => ctx.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
 
 // ponytail: only loopback proxies are trusted. Behind the k8s ingress, add its network to KnownNetworks,
 // or every client shows up as the ingress IP and shares one rate-limit bucket.
@@ -99,5 +125,6 @@ app.UseRateLimiter();
 
 app.MapAuth();
 app.MapTimelines();
+app.MapImages();
 
 app.Run();

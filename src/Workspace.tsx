@@ -719,8 +719,7 @@ export function Workspace({ initial, origin, savedId, startEditing, account, onA
         const download = {
           label: 'Download a copy',
           run: () => {
-            exportJson(doc);
-            go();
+            void exportJson(doc).finally(go);
           },
         };
         const lose = { label: 'Leave without saving', danger: true, run: go };

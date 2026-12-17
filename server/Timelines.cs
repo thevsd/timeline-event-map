@@ -36,7 +36,7 @@ public static class Timelines
             await db.SaveChangesAsync();
             await Images.MarkSeen(db, Owner(me), images, now);
             return Results.Ok(Info(t));
-        });
+        }).RequireRateLimiting("save");
 
         // ponytail: last write wins; add a version check if two tabs overwriting each other becomes a problem.
         g.MapPut("/{id:guid}", async (Guid id, HttpRequest req, ClaimsPrincipal me, AppDb db, IOptions<LimitsOptions> o) =>
@@ -50,7 +50,7 @@ public static class Timelines
             await db.SaveChangesAsync();
             await Images.MarkSeen(db, Owner(me), images, now);
             return Results.Ok(Info(t));
-        });
+        }).RequireRateLimiting("save");
 
         // From the list. A rename changes the title inside the JSON too, so the list, the app and exports agree.
         // Pinning is not an edit: the saved time stays.

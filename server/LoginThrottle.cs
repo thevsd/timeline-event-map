@@ -9,7 +9,8 @@ public record ThrottleState(int Attempts, DateTimeOffset WindowStart, int Timeou
 // forgiven after Forgive without one. Signup: SignupLimit per SignupWindow. A network timed out within the last
 // Forgive gets captchas from the HarderCaptcha range (the library default is 50k-100k). Image uploads, per user:
 // UploadBurst at once, then one more every UploadRefill, UploadsInProgress at a time; Decodes images decoded at once
-// on the whole server (0 = one per CPU core).
+// on the whole server (0 = one per CPU core). Timeline saves, per user: SaveBurst at once, then one more every
+// SaveRefill.
 public class ThrottleOptions
 {
     public int Budget { get; set; }
@@ -24,6 +25,8 @@ public class ThrottleOptions
     public TimeSpan UploadRefill { get; set; }
     public int UploadsInProgress { get; set; }
     public int Decodes { get; set; }
+    public int SaveBurst { get; set; }
+    public TimeSpan SaveRefill { get; set; }
 
     public int DecodesOrCores => Decodes > 0 ? Decodes : Environment.ProcessorCount;
 
@@ -31,7 +34,8 @@ public class ThrottleOptions
         && Timeouts.All(t => t > TimeSpan.Zero) && Forgive > TimeSpan.Zero
         && SignupLimit > 0 && SignupWindow > TimeSpan.Zero
         && HarderCaptchaMin > 0 && HarderCaptchaMin <= HarderCaptchaMax
-        && UploadBurst > 0 && UploadRefill > TimeSpan.Zero && UploadsInProgress > 0 && Decodes >= 0;
+        && UploadBurst > 0 && UploadRefill > TimeSpan.Zero && UploadsInProgress > 0 && Decodes >= 0
+        && SaveBurst > 0 && SaveRefill > TimeSpan.Zero;
 }
 
 // Per-IP throttle for login and recover. Never per account, so strangers can't lock anyone out; every attempt

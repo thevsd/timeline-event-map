@@ -53,6 +53,15 @@ ID2=$(idof)
 # Newest first.
 call GET  / 200
 [[ $(grep -o '"id":"[^"]*"' "$T/body" | head -1) == "\"id\":\"$ID2\"" ]] || { echo "FAIL: newest is not first"; exit 1; }
+# Saves (POST and PUT, even refused ones): SaveBurst at once, then one per SaveRefill (Throttle in appsettings.json).
+# Three are spent above; spend the rest, see the next one refused, wait for one to come back.
+CFG="$(dirname "$0")/appsettings.json"
+BURST=$(grep -o '"SaveBurst": *[0-9]*' "$CFG" | grep -o '[0-9]*$')
+IFS=: read -r H M SEC <<< "$(grep -o '"SaveRefill": *"[^"]*"' "$CFG" | grep -o '[0-9:]*"$' | tr -d '"')"
+REFILL=$((10#$H * 3600 + 10#$M * 60 + 10#$SEC))
+for ((i = 3; i < BURST; i++)); do call PUT "/$ID1" 200 '{"title":"First, edited","events":[]}'; done
+call PUT  "/$ID1" 429 '{"title":"First, edited","events":[]}'
+sleep "$REFILL"
 call PUT  "/$ID1" 200 '{"title":"First, edited","events":[]}'
 call PATCH "/$ID1" 200 '{"title":"Renamed"}'
 call GET  "/$ID1" 200
@@ -60,6 +69,8 @@ grep -q '"Renamed"' "$T/body"
 call PATCH "/$ID1" 200 '{"pinned":true}'
 grep -q '"pinned":true' "$T/body"
 grep -q '"title":"Renamed"' "$T/body" || { echo "FAIL: pinning changed the title"; exit 1; }
+# The PUT above spent the token that came back; wait for another so this POST reaches the size check.
+sleep "$REFILL"
 # The text cap is Limits:TimelineTextBytes in appsettings.json.
 MAX=$(grep -o '"TimelineTextBytes": *[0-9]*' "$(dirname "$0")/appsettings.json" | grep -o '[0-9]*$')
 S=$(head -c $((MAX + 1)) /dev/zero | tr '\0' ' ' | curl -s -o /dev/null -w '%{http_code}' -b "$T/jar" -X POST "$B/" -H 'Content-Type: application/json' --data-binary @-)

@@ -85,6 +85,17 @@ builder.Services.AddRateLimiter(o =>
         return RateLimitPartition.GetFixedWindowLimiter(Auth.ClientKey(ctx),
             _ => new FixedWindowRateLimiterOptions { PermitLimit = t.SignupLimit, Window = t.SignupWindow });
     });
+    // Timeline saves (POST and PUT), per signed-in user: SaveBurst at once, then one more every SaveRefill.
+    // Stops a script; the app's Save button already waits for each save and skips unchanged timelines.
+    o.AddPolicy("save", ctx =>
+    {
+        var t = LoginThrottle.Options(ctx);
+        return RateLimitPartition.GetTokenBucketLimiter(UserKey(ctx),
+            _ => new TokenBucketRateLimiterOptions
+            {
+                TokenLimit = t.SaveBurst, TokensPerPeriod = 1, ReplenishmentPeriod = t.SaveRefill, QueueLimit = 0,
+            });
+    });
     // Image uploads, per user (Throttle section): UploadBurst at once, then one per UploadRefill...
     o.AddPolicy("image-upload", ctx =>
     {

@@ -3,7 +3,7 @@ import { motifSvg } from '../../art/illustration';
 import { DEFAULT_MOTIF, MOTIF_GROUPS, MOTIF_NAMES, motifOf, type MotifSource } from '../../art/motifs';
 import { ART_SCENES, ART_THEMES, HUES, type ArtDoc, type ArtScene, type ArtTheme, type Hue } from '../../model/schema';
 import { formatSize } from '../../store/export';
-import { dataUrlBytes, isEmbedded } from '../../store/images';
+import { dataUrlBytes, isEmbedded, isStored } from '../../store/images';
 import { Illustration } from '../Illustration';
 
 const THEME_LABEL: Record<ArtTheme, string> = { gradient: 'Gradient', night: 'Night', paper: 'Paper', solid: 'Solid' };
@@ -46,7 +46,7 @@ interface PictureFieldProps {
 export function PictureField({ seed, categoryHue, motif, art, image, figure, onMotif, onArt, onImage }: PictureFieldProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [address, setAddress] = useState(image && !isEmbedded(image) ? image : '');
+  const [address, setAddress] = useState(image && !isStored(image) ? image : '');
   const [problem, setProblem] = useState('');
   const current = motifOf(motif) ? motif : DEFAULT_MOTIF;
   const hue = art.color ?? categoryHue;
@@ -60,11 +60,11 @@ export function PictureField({ seed, categoryHue, motif, art, image, figure, onM
   }, [open]);
 
   // The closed row says what is chosen: the pictogram, then whatever differs from the default look.
-  const linked = image && !isEmbedded(image);
+  const linked = image && !isStored(image);
   const look = [art.color && art.color[0]!.toUpperCase() + art.color.slice(1), art.theme && THEME_LABEL[art.theme], art.scene && SCENE_LABEL[art.scene]]
     .filter(Boolean)
     .join(' · ');
-  const summary = linked ? 'Picture from the web' : isEmbedded(image) ? 'Stored picture' : (motifOf(current)?.label ?? '');
+  const summary = linked ? 'Picture from the web' : isStored(image) ? 'Stored picture' : (motifOf(current)?.label ?? '');
   const detail = image ? `Falls back to the pictogram: ${motifOf(current)?.label}` : look || 'Default look';
 
   // Every word typed must be found in a pictogram's name, label, keywords or group.
@@ -92,7 +92,7 @@ export function PictureField({ seed, categoryHue, motif, art, image, figure, onM
       setProblem('');
     } else if (!trimmed) {
       // Clearing the address removes a linked picture, not one stored by an earlier version.
-      if (!isEmbedded(image)) onImage(undefined);
+      if (!isStored(image)) onImage(undefined);
       setProblem('');
     } else {
       setProblem('A web address starts with https://');
@@ -199,9 +199,11 @@ export function PictureField({ seed, categoryHue, motif, art, image, figure, onM
 
           <div className="picoption column">
             <span className="piclabel">Or a picture from the web</span>
-            {isEmbedded(image) ? (
+            {isStored(image) ? (
               <div className="picstored">
-                <span className="fhint">This event has a stored picture ({formatSize(dataUrlBytes(image))}). Remove it to show the pictogram.</span>
+                <span className="fhint">
+                  This event has a stored picture{isEmbedded(image) ? ` (${formatSize(dataUrlBytes(image))})` : ''}. Remove it to show the pictogram.
+                </span>
                 <button type="button" className="textbtn" onClick={() => onImage(undefined)}>
                   Remove
                 </button>

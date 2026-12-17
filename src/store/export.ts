@@ -1,6 +1,6 @@
 import { DocError, parseJson, slug, type ParseResult } from '../model/parse';
 import type { TimelineDoc } from '../model/schema';
-import { isEmbedded } from './images';
+import { isEmbedded, isStored, isUploaded } from './images';
 
 /**
  * Getting a timeline out of the app and back in, without a server.
@@ -38,8 +38,40 @@ function download(name: string, type: string, content: string): void {
 
 export const fileNameOf = (doc: TimelineDoc, extension: string) => `${slug(doc.title)}.${extension}`;
 
-export function exportJson(doc: TimelineDoc): void {
-  download(fileNameOf(doc, 'json'), 'application/json', JSON.stringify(doc, null, 2));
+export async function exportJson(doc: TimelineDoc): Promise<void> {
+  download(fileNameOf(doc, 'json'), 'application/json', JSON.stringify(await embedPictures(doc), null, 2));
+}
+
+/** A picture uploaded to the account, as a data: URL; null when it cannot be fetched (signed out). */
+async function fetchAsDataUrl(url: string): Promise<string | null> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `doc` with the pictures uploaded to the account put back inside it, so an exported file works anywhere.
+ * One that cannot be fetched stays a link; the pictogram or initials show in its place.
+ */
+export async function embedPictures(doc: TimelineDoc): Promise<TimelineDoc> {
+  const urls = [...new Set([...doc.events, ...doc.people].map((entry) => entry.image).filter(isUploaded))];
+  if (!urls.length) return doc;
+  const data = new Map(await Promise.all(urls.map(async (url) => [url, await fetchAsDataUrl(url)] as const)));
+  const embed = <T extends { image?: string }>(entry: T): T => {
+    const inline = isUploaded(entry.image) ? data.get(entry.image) : null;
+    return inline ? { ...entry, image: inline } : entry;
+  };
+  return { ...doc, events: doc.events.map(embed), people: doc.people.map(embed) };
 }
 
 /** The document without the pictures stored in it. Linked pictures stay: they are only an address. */
@@ -47,12 +79,12 @@ export function withoutPictures(doc: TimelineDoc): TimelineDoc {
   return {
     ...doc,
     events: doc.events.map((ev) => {
-      if (!isEmbedded(ev.image)) return ev;
+      if (!isStored(ev.image)) return ev;
       const { image: _image, ...rest } = ev;
       return rest;
     }),
     people: doc.people.map((person) => {
-      if (!isEmbedded(person.image)) return person;
+      if (!isStored(person.image)) return person;
       const { image: _image, imageCredit: _credit, ...rest } = person;
       return rest;
     }),
@@ -201,7 +233,7 @@ export async function buildHtml(doc: TimelineDoc): Promise<string> {
 
 /** Export the timeline as one HTML file. Throws DocError with a message for the user when it cannot. */
 export async function exportHtml(doc: TimelineDoc): Promise<void> {
-  download(fileNameOf(doc, 'html'), 'text/html', await buildHtml(doc));
+  download(fileNameOf(doc, 'html'), 'text/html', await buildHtml(await embedPictures(doc)));
 }
 
 /** Read a file the user picked or dropped as a timeline. Throws DocError with a readable message. */

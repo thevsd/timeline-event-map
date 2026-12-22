@@ -53,7 +53,7 @@ export const loadTimeline = async (id: string) => parseJson(await (await call('G
  * first and sent as links; the editor keeps its own copy as it is.
  */
 export async function saveTimeline(doc: TimelineDoc, id: string | null): Promise<SavedTimeline> {
-  const problem = await limitProblem(doc);
+  const problem = (await limitProblem(doc)) ?? (id ? null : await fullProblem());
   if (problem) throw new AccountError(problem);
   const linked = await uploadPictures(doc);
   return (await (await call(id ? 'PUT' : 'POST', id ? `/${id}` : '/', JSON.stringify(linked))).json()) as SavedTimeline;
@@ -63,6 +63,7 @@ export async function saveTimeline(doc: TimelineDoc, id: string | null): Promise
 interface Limits {
   portraitsPerTimeline: number;
   timelineTextBytes: number;
+  timelinesPerUser: number;
   uploadBytes: number;
   uploadsInProgress: number;
 }
@@ -89,6 +90,16 @@ export async function limitProblem(doc: TimelineDoc): Promise<string | null> {
   if (text > max.timelineTextBytes)
     return `This timeline's text is ${formatSize(text)}; at most ${formatSize(max.timelineTextBytes)} can be saved to your account. Keep it as a file instead.`;
   return null;
+}
+
+/**
+ * Why a new timeline cannot be saved: the account keeps its most already. Asked before the pictures are uploaded,
+ * so a refused save leaves none behind; the server checks again (POST /api/timelines).
+ */
+async function fullProblem(): Promise<string | null> {
+  const max = await getLimits();
+  if (!max || (await listTimelines()).length < max.timelinesPerUser) return null;
+  return `You have ${max.timelinesPerUser} saved timelines, the most an account can keep. Delete one in My timelines, or export this one as a file.`;
 }
 
 // ponytail: remembered for this tab only, so saving again skips pictures already sent; the server

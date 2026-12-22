@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end check of the auth flow against a running server: ./smoke.sh [base-url]
+# Takes about 2 minutes: filling an account to Limits:TimelinesPerUser waits out the save rate limit.
 # Uses up the login budget for this IP at the end (by design): that times it out, longer if run again soon after
 # (the Throttle section of appsettings.json). Restart the server to reset it.
 set -euo pipefail
@@ -76,6 +77,19 @@ MAX=$(grep -o '"TimelineTextBytes": *[0-9]*' "$(dirname "$0")/appsettings.json" 
 S=$(head -c $((MAX + 1)) /dev/zero | tr '\0' ' ' | curl -s -o /dev/null -w '%{http_code}' -b "$T/jar" -X POST "$B/" -H 'Content-Type: application/json' --data-binary @-)
 [[ $S == 413 ]] || { echo "FAIL: $MAX + 1 bytes got $S, expected 413"; exit 1; }
 echo "ok   POST / over $MAX bytes -> 413"
+# Timelines per account: Limits:TimelinesPerUser. Two are saved; save up to the cap (waiting out the save limit),
+# then one more is refused, and saving over one still works.
+CAP=$(grep -o '"TimelinesPerUser": *[0-9]*' "$CFG" | grep -o '[0-9]*$')
+for ((n = 2; n < CAP; n++)); do
+  until s=$(curl -s -o "$T/body" -w '%{http_code}' -b "$T/jar" -X POST "$B/" -H 'Content-Type: application/json'     -d '{"title":"Filler","events":[]}'); [[ $s != 429 ]]; do sleep "$REFILL"; done
+  [[ $s == 200 ]] || { echo "FAIL POST /: timeline $((n + 1)) of $CAP got $s: $(cat "$T/body")"; exit 1; }
+done
+echo "ok   POST / up to $CAP timelines -> 200"
+sleep "$REFILL"
+call POST / 409 '{"title":"One too many","events":[]}'
+grep -q 'the most an account can keep' "$T/body"
+sleep "$REFILL"
+call PUT  "/$ID1" 200 '{"title":"Renamed","events":[]}'
 call DELETE "/$ID2" 204
 call GET  "/$ID2" 404
 # Someone else sees none of them, and cannot touch them.

@@ -24,9 +24,15 @@ public static class Timelines
             await db.Timelines.Where(t => t.Id == id && t.OwnerId == Owner(me)).Select(t => t.Data).FirstOrDefaultAsync()
                 is { } data ? Results.Text(data, "application/json") : Results.NotFound());
 
-        // The list is newest first.
+        // The list is newest first. At most Limits:TimelinesPerUser per account; saving over one (PUT) is never refused.
+        // ponytail: count, then insert, not atomic: up to SaveBurst POSTs sent at once can all pass (a few over the cap).
+        // Lock per user in the same transaction if that ever matters.
         g.MapPost("/", async (HttpRequest req, ClaimsPrincipal me, AppDb db, IOptions<LimitsOptions> o) =>
         {
+            if (await db.Timelines.CountAsync(t => t.OwnerId == Owner(me)) >= o.Value.TimelinesPerUser)
+                return Results.Problem(
+                    $"You have {o.Value.TimelinesPerUser} saved timelines, the most an account can keep. Delete one in My timelines, or export this one as a file.",
+                    statusCode: StatusCodes.Status409Conflict);
             var (json, title, images, problem) = await Read(req, Owner(me), db, o.Value);
             if (problem is not null) return problem;
             var now = DateTimeOffset.UtcNow;

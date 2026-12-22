@@ -89,7 +89,7 @@ Where a timeline comes from:
 | Origin | Source | Edits |
 |---|---|---|
 | Demo | built from `src/data/` | kept until left; `Save` stores a copy in the account |
-| Account | the `Timelines` table of the account server (`server/Timelines.cs`), one row per timeline, up to 10 MB | stored on `Save` |
+| Account | the `Timelines` table of the account server (`server/Timelines.cs`), one row per timeline, up to 5 MB once pictures are links | stored on `Save` |
 | New or imported | nowhere yet | kept until left; `Save` stores it in the account |
 | Exported page | embedded in the page itself | kept until left; `Save` stores a copy where an account server answers |
 

@@ -42,12 +42,24 @@ export async function exportJson(doc: TimelineDoc): Promise<void> {
   download(fileNameOf(doc, 'json'), 'application/json', JSON.stringify(await embedPictures(doc), null, 2));
 }
 
-/** A picture uploaded to the account, as a data: URL; null when it cannot be fetched (signed out). */
-async function fetchAsDataUrl(url: string): Promise<string | null> {
+/** A picture uploaded to the account; null when it cannot be fetched (signed out). The browser keeps it (server/Images.cs). */
+async function fetchUploaded(url: string): Promise<Blob | null> {
   try {
     const res = await fetch(url);
-    if (!res.ok) return null;
-    const blob = await res.blob();
+    return res.ok ? await res.blob() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The pictures in `doc` uploaded to the account, each once. */
+const uploadedIn = (doc: TimelineDoc) => [...new Set([...doc.events, ...doc.people].map((entry) => entry.image).filter(isUploaded))];
+
+/** A picture uploaded to the account, as a data: URL; null when it cannot be fetched (signed out). */
+async function fetchAsDataUrl(url: string): Promise<string | null> {
+  const blob = await fetchUploaded(url);
+  if (!blob) return null;
+  try {
     return await new Promise((resolve) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result as string);
@@ -64,7 +76,7 @@ async function fetchAsDataUrl(url: string): Promise<string | null> {
  * One that cannot be fetched stays a link; the pictogram or initials show in its place.
  */
 export async function embedPictures(doc: TimelineDoc): Promise<TimelineDoc> {
-  const urls = [...new Set([...doc.events, ...doc.people].map((entry) => entry.image).filter(isUploaded))];
+  const urls = uploadedIn(doc);
   if (!urls.length) return doc;
   const data = new Map(await Promise.all(urls.map(async (url) => [url, await fetchAsDataUrl(url)] as const)));
   const embed = <T extends { image?: string }>(entry: T): T => {
@@ -96,13 +108,13 @@ export function exportText(doc: TimelineDoc): void {
   download(`${slug(doc.title)}-text.json`, 'application/json', JSON.stringify(withoutPictures(doc), null, 2));
 }
 
-/** What a timeline weighs as a file, in bytes. */
+/** What a timeline weighs as an exported file, in bytes. */
 export interface Weight {
-  /** The document as JSON. */
+  /** The document as JSON, uploaded pictures put back inside it as an export does. */
   data: number;
   /** The same without its stored pictures. */
   text: number;
-  /** Pictures stored in the document. */
+  /** Pictures the export carries: stored in the document, or uploaded and fetched back. */
   pictures: number;
   /** An exported page; null where the size of the app itself is not known (it is not one file here). */
   page: number | null;
@@ -110,9 +122,22 @@ export interface Weight {
 
 const byteLength = (text: string) => new Blob([text]).size;
 
-export function weightOf(doc: TimelineDoc): Weight {
-  const pictures = [...doc.events, ...doc.people].filter((entry) => isEmbedded(entry.image)).length;
-  const data = byteLength(JSON.stringify(doc));
+/** Length of a data: URL for a WebP of `bytes` (the server stores every upload as WebP). */
+const webpDataUrlLength = (bytes: number) => 'data:image/webp;base64,'.length + Math.ceil(bytes / 3) * 4;
+
+export async function weightOf(doc: TimelineDoc): Promise<Weight> {
+  // The export swaps each uploaded link for the picture itself, so the file grows by the difference.
+  const urls = uploadedIn(doc);
+  const sizes = new Map(await Promise.all(urls.map(async (url) => [url, (await fetchUploaded(url))?.size] as const)));
+  let pictures = 0;
+  let growth = 0;
+  for (const { image } of [...doc.events, ...doc.people]) {
+    // One that cannot be fetched stays a link in the export (embedPictures), so it adds nothing.
+    const size = isUploaded(image) ? sizes.get(image) : undefined;
+    if (size !== undefined) growth += webpDataUrlLength(size) - image!.length;
+    if (isEmbedded(image) || size !== undefined) pictures++;
+  }
+  const data = byteLength(JSON.stringify(doc)) + growth;
   const text = pictures ? byteLength(JSON.stringify(withoutPictures(doc))) : data;
   // A single-file build carries the app in the page; its length is the rest of an exported page.
   const packed = !import.meta.env.DEV && !document.querySelector('script[src]:not([src^="http"])');

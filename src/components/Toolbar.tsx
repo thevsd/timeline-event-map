@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useWorld } from '../context';
 import { ZOOM_LEVELS, type ZoomLevel } from '../engine/config';
-import { formatSize, weightOf } from '../store/export';
+import { formatSize, weightOf, type Weight } from '../store/export';
 import type { View, ViewPage } from '../types';
 import { SearchBox } from './SearchBox';
 
@@ -85,7 +85,17 @@ export function Toolbar(props: ToolbarProps) {
     };
   }, [menu]);
   // Sizes are worked out when the menu opens: with pictures the document can run to megabytes.
-  const weight = useMemo(() => (menu ? weightOf(doc) : null), [menu, doc]);
+  // Uploaded pictures are fetched to weigh them (the browser has them already), so the sizes show a moment later.
+  const [weight, setWeight] = useState<Weight | null>(null);
+  useEffect(() => {
+    setWeight(null);
+    if (!menu) return;
+    let open = true;
+    void weightOf(doc).then((w) => open && setWeight(w));
+    return () => {
+      open = false;
+    };
+  }, [menu, doc]);
   const choose = (action: () => void) => () => {
     setMenu(false);
     action();

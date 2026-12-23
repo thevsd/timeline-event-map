@@ -13,6 +13,9 @@ public class LimitsOptions
     // Per timeline: portraits (people's pictures; event pictures are https links) and the JSON once images are links.
     public int PortraitsPerTimeline { get; set; }
     public int TimelineTextBytes { get; set; }
+    // Per user: saved timelines. With PortraitsPerTimeline and UnusedPerUser it also caps the pictures one account
+    // keeps (10 x 200 + 200 = 2,200), so there is no byte cap per user.
+    public int TimelinesPerUser { get; set; }
     // Per image upload: the file as sent, and width x height read from its header before decoding
     // (16,777,216 = 4096 x 4096; a 1 MB file can claim far more pixels and exhaust memory when decoded).
     public int UploadBytes { get; set; }
@@ -23,7 +26,7 @@ public class LimitsOptions
     public int UnusedPerUser { get; set; }
     public TimeSpan UnusedGrace { get; set; }
 
-    public bool Valid => PortraitsPerTimeline > 0 && TimelineTextBytes > 0 && UploadBytes > 0 && MaxSourcePixels > 0
+    public bool Valid => PortraitsPerTimeline > 0 && TimelineTextBytes > 0 && TimelinesPerUser > 0 && UploadBytes > 0 && MaxSourcePixels > 0
         && OutputPixels > 0 && UnusedPerUser > 0 && UnusedGrace > TimeSpan.Zero;
 }
 
@@ -43,6 +46,7 @@ public static class Images
         {
             o.Value.PortraitsPerTimeline,
             o.Value.TimelineTextBytes,
+            o.Value.TimelinesPerUser,
             o.Value.UploadBytes,
             t.Value.UploadsInProgress,
         });

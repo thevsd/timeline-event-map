@@ -1,0 +1,30 @@
+# GitHub reads this file from main only; the update PRs go to crud_timeline, where the work happens.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    target-branch: crud_timeline
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        update-types: [minor, patch]
+
+  - package-ecosystem: nuget
+    directories:
+      - /server
+      - /server.Tests
+    target-branch: crud_timeline
+    schedule:
+      interval: weekly
+    groups:
+      nuget:
+        update-types: [minor, patch]
+    ignore:
+      # Their major version follows .NET itself: these move together with TargetFramework, by hand.
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.EntityFrameworkCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Npgsql.EntityFrameworkCore.*"
+        update-types: ["version-update:semver-major"]

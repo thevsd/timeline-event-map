@@ -66,6 +66,7 @@ builder.Services.AddOptions<LimitsOptions>().Bind(builder.Configuration.GetSecti
     .Validate(o => o.Valid, "Limits in appsettings.json needs every value above zero.")
     .ValidateOnStart();
 builder.Services.AddHostedService<ImageCleanup>();
+builder.Services.AddHealthChecks();
 
 // Signup: SignupLimit per SignupWindow per IP. Login and recover have their own growing timeout (LoginThrottle.cs).
 // ponytail: in-memory limiter is per pod; move the limit to the ingress or Redis when running >1 replica.
@@ -134,6 +135,8 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
 
+// For Kubernetes probes. No Postgres check on purpose: a database outage must not restart every pod.
+app.MapHealthChecks("/health");
 app.MapAuth();
 app.MapTimelines();
 app.MapImages();

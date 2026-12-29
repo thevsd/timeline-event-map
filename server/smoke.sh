@@ -21,6 +21,8 @@ call() {
 # A fresh solved captcha; every signup, login and recover needs one.
 cap() { bash "$(dirname "$0")/solve-altcha.sh" "$BASE"; }
 
+[[ $(curl -s "$BASE/health") == Healthy ]] || { echo "FAIL: GET /health is not Healthy"; exit 1; }
+echo "ok   GET /health -> Healthy"
 call GET  /me 401
 call POST /signup 400 "{\"username\":\"$U\",\"password\":\"password123\",\"altcha\":\"$(cap)\"}"
 grep -q CommonPassword "$T/body"
